@@ -1,398 +1,228 @@
 # Mini Redis
 
-> A Redis-inspired in-memory key-value database built from scratch in **Modern C++23** to explore systems programming, networking, database internals, memory management, and high-performance software design.
+An educational, in-memory key-value server written from scratch in C++.
 
-![C++](https://img.shields.io/badge/C%2B%2B-23-blue)
-![CMake](https://img.shields.io/badge/CMake-3.20+-green)
-![Docker](https://img.shields.io/badge/Docker-Enabled-blue)
-![License](https://img.shields.io/badge/License-MIT-yellow)
+Mini Redis speaks a basic subset of the Redis protocol (RESP) over TCP, so `redis-cli` can connect to it. It is built to learn systems programming, networking, and database internals. It is not production-ready.
 
----
-
-# Overview
-
-Mini Redis is an educational implementation of an in-memory key-value database inspired by Redis.
-
-The objective is **not to clone Redis feature-by-feature**, but to understand how an in-memory database works internally while experimenting with modern C++ features, modular software architecture, networking, and performance optimization techniques.
-
-Instead of treating Redis as a black box, every subsystem in this project is built independently to understand:
-
-* TCP networking
-* Command parsing
-* Command dispatching
-* Storage engines
-* Memory management
-* Persistence
-* Replication
-* High-performance data structures
-* Modern C++ design principles
-
-As the project evolves, components will be replaceable and independently optimizable, allowing experimentation with custom allocators, advanced networking APIs, lock-free data structures, and cache-friendly algorithms.
+See [`explanation.md`](explanation.md) for a full walkthrough of the code, design tradeoffs, known bugs, and interview questions.
 
 ---
 
-# Project Goals
+## Current status
 
-The primary goals of Mini Redis are:
-
-* Learn modern systems programming using C++23.
-* Understand how Redis works internally.
-* Build a modular in-memory database.
-* Explore database architecture from scratch.
-* Experiment with performance optimizations.
-* Create a clean and maintainable codebase.
-* Benchmark against Redis in future development stages.
-
----
-
-# Current Status
-
-## Project Phase
-
-**Phase 1.5 — Project Hardening**
-
-### Completed
-
-* TCP Server
-* Client Connection Handling
-* Socket Management
-* Command Parser (Whitespace Parser)
-* Command Dispatcher
-* Storage Engine
-* String Key-Value Storage
-* Basic Redis-like Commands
-* Configuration System
-* Docker Support
-* Docker Compose
-
-### In Progress
-
-* Logger
-* Unit Testing
-* CI/CD Pipeline
-
-### Planned
-
-* RESP Parser
-* `redis-cli` Compatibility
-* Persistence
-* Transactions
-* Replication
-* Cluster Mode
-* Performance Optimizations
+| Area | Status | Notes |
+|---|---|---|
+| TCP server (POSIX sockets) | Done | Blocking sockets, one client at a time |
+| RESP request parser | Done | Arrays of bulk strings only |
+| RESP response serializer | Done | Simple string, bulk string, null bulk, error, integer |
+| `redis-cli` | Works (basic) | Supports the 5 commands below |
+| Custom hash table | Done | Open addressing, linear probing, tombstones, rehash |
+| Commands | Done | `PING`, `SET`, `GET`, `DEL`, `EXISTS` |
+| Config | Done | Port from `argv[1]`, default `6375` |
+| Logger | Partial | Class exists, but it is not used yet |
+| Docker | Dev only | Starts a bash shell, does not build or run the server |
+| Tests | Not started | No test folder in the repo |
+| Persistence, TTL, auth, transactions, replication, cluster | Not started | Planned |
 
 ---
 
-# Current Features
+## Features
 
-## Networking
+### Networking
 
-* TCP server using POSIX sockets.
-* Multiple client connections (handled sequentially).
-* Configurable listening port.
-* Graceful client disconnect handling.
+- TCP server built with POSIX sockets.
+- Configurable listening port (default `6375`).
+- Supports one client at a time. A second client waits until the first disconnects.
+- Clean disconnect handling when the client closes the connection.
+
+### Storage
+
+- Custom hash table in `include/storage/HashTable.hpp`.
+- Open addressing with linear probing.
+- Deletion uses tombstones.
+- Automatic rehash when the load reaches 3/4.
+- Supported data type: string keys and string values only.
+
+### Commands
+
+| Command | Usage | Reply |
+|---|---|---|
+| `PING` | `PING [message]` | `PONG` or the message |
+| `SET` | `SET key value` | `OK` |
+| `GET` | `GET key` | Value or `nil` |
+| `DEL` | `DEL key` | `1` if removed, else `0` |
+| `EXISTS` | `EXISTS key` | `1` if present, else `0` |
+
+Command names are case-sensitive in the current code. Send them in uppercase.
+
+Values with spaces or empty values do not work yet. See the limitations section.
 
 ---
 
-## Storage Engine
-
-Current storage implementation uses:
-
-* `std::unordered_map`
-
-Supported data type:
-
-* String
-
-Future versions will replace or extend this implementation with more advanced data structures.
-
----
-
-## Command Processing
-
-Current pipeline:
+## Request flow
 
 ```text
-Client
+Client (redis-cli)
     │
     ▼
-TCP Server
+TcpServer        socket, bind, listen, accept, recv, send, close
     │
     ▼
-Whitespace Command Parser
+RESPParser       RESP array bytes -> list of strings
     │
     ▼
-Command Dispatcher
+CommandParser    whitespace tokenizer (legacy, redundant)
     │
     ▼
-Storage Engine
+CommandDispatcher  command lookup and argument check
     │
     ▼
-Response
+StorageEngine    set, get, del, exists
+    │
+    ▼
+HashTable        open addressing with linear probing
+    │
+    ▼
+RESPSerializer   builds RESP reply
+    │
+    ▼
+send() back to client
 ```
 
 ---
 
-## Implemented Commands
+## Repository structure
 
-| Command | Status |
-| ------- | :----: |
-| SET     |    ✅   |
-| GET     |    ✅   |
-| DEL     |    ✅   |
-| EXISTS  |    ✅   |
-| INCR    |    ✅   |
-
----
-
-## Current Client
-
-Currently supported client:
-
-* Netcat (`nc`)
-
-Example:
-
-```bash
-nc localhost 6375
-```
-
-Future versions will support:
-
-* `redis-cli`
-
-through the Redis Serialization Protocol (RESP).
-
----
-
-# Implemented Components
-
-```
-✓ TCP Server
-
-✓ Socket Creation
-
-✓ Socket Binding
-
-✓ Listening
-
-✓ Client Accept Loop
-
-✓ Command Parser
-
-✓ Command Dispatcher
-
-✓ Storage Engine
-
-✓ SET Command
-
-✓ GET Command
-
-✓ DEL Command
-
-✓ EXISTS Command
-
-✓ INCR Command
-
-✓ Config System
-
-✓ Docker
-
-✓ Docker Compose
-
-⬜ RESP Parser
-
-⬜ redis-cli Compatibility
-
-⬜ Persistence
-
-⬜ Transactions
-
-⬜ Replication
-
-⬜ Cluster
-
-⬜ Benchmarks
-
-⬜ Custom Memory Allocator
-```
-
----
-
-# High-Level Architecture
-
-```
-                  +----------------------+
-                  |      TCP Server      |
-                  +----------+-----------+
-                             |
-                             ▼
-                 Whitespace Command Parser
-                             |
-                             ▼
-                  Command Dispatcher
-                             |
-                             ▼
-                    Storage Engine
-                             |
-                             ▼
-                  std::unordered_map
-```
-
----
-
-# Future Architecture
-
-```
-                        TCP Server
-                             │
-                             ▼
-                      RESP Parser
-                             │
-                             ▼
-                  Command Dispatcher
-                             │
-       +-----------+---------+----------+
-       |           |                    |
-       ▼           ▼                    ▼
-    Strings      Hashes              Lists
-       │           │                    │
-       +-----------+--------------------+
-                    │
-                    ▼
-              Storage Engine
-                    │
-         +----------+----------+
-         |                     |
-         ▼                     ▼
-  Memory Manager        Persistence
-                    │
-                    ▼
-               Replication
-```
-
----
-
-# Repository Structure
-
-```
+```text
 mini-redis/
-│
-├── docker/
-│   └── Dockerfile
-│
-├── include/
-│   ├── commands/
-│   ├── config/
-│   ├── memory/
-│   ├── network/
-│   ├── persistence/
-│   ├── protocol/
-│   ├── replication/
-│   ├── storage/
-│   └── utils/
-│
-├── src/
-│   ├── commands/
-│   ├── config/
-│   ├── memory/
-│   ├── network/
-│   ├── persistence/
-│   ├── protocol/
-│   ├── replication/
-│   ├── storage/
-│   ├── utils/
-│   ├── Server.cpp
-│   └── main.cpp
-│
-├── tests/
-│
-├── benchmarks/
-│
-├── docs/
-│
-├── scripts/
-│
-├── docker-compose.yml
 ├── CMakeLists.txt
 ├── README.md
-├── LICENSE
-└── .gitignore
+├── explanation.md
+├── docker-compose.yml
+├── docker/
+│   └── dockerfile
+├── include/
+│   ├── server.hpp
+│   ├── commands/CommandDispatcher.hpp
+│   ├── config/config.hpp
+│   ├── network/TcpServer.hpp
+│   ├── protocol/
+│   │   ├── Command.hpp
+│   │   ├── CommandParser.hpp
+│   │   ├── RESPParser.hpp
+│   │   └── RESPSerializer.hpp
+│   ├── storage/
+│   │   ├── HashTable.hpp
+│   │   └── StorageEngine.hpp
+│   └── utils/logger.hpp
+└── src/
+    ├── main.cpp
+    ├── server.cpp
+    ├── commands/CommandDispatcher.cpp
+    ├── config/config.cpp
+    ├── network/Tcpserver.cpp
+    ├── protocol/
+    │   ├── CommandParser.cpp
+    │   ├── RESPParser.cpp
+    │   └── RESPSerializer.cpp
+    ├── storage/StorageEngine.cpp
+    └── utils/logger.cpp
 ```
 
 ---
 
-# Technology Stack
+## Build and run
 
-## Language
+Requirements: a C++ compiler with CMake 3.20 or newer. Ninja is optional.
 
-* Modern C++23
-
----
-
-## Build System
-
-* CMake
-* Ninja
-
----
-
-## Containerization
-
-* Docker
-* Docker Compose
-
----
-
-## Networking
-
-Current:
-
-* POSIX TCP Sockets
-
-Planned:
-
-* epoll
-* io_uring
-
----
-
-## Testing
-
-Planned:
-
-* GoogleTest
-
----
-
-## Profiling
-
-Planned:
-
-* AddressSanitizer
-* ThreadSanitizer
-* Valgrind
-* perf
-* heaptrack
-
----
-
-# Design Philosophy
-
-Mini Redis follows a modular architecture where every subsystem has a single responsibility.
-
-Current separation of responsibilities:
-
-```
-Network
-    ↓
-Parser
-    ↓
-Dispatcher
-    ↓
-Storage
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+./build/mini-redis 6375
 ```
 
-Because each component is independent, future improvements (RESP, persistence, custom hash tables, replication, etc.) can be added without major architectural changes.
+If Ninja is not installed, leave out `-G Ninja`.
 
-The long-term objective is to build a clean, maintainable, and extensible codebase while learning how high-performance database systems are designed internally.
+### Note for Linux builds
+
+Some file names and includes differ only by letter case:
+
+- `CMakeLists.txt` lists `src/network/TcpServer.cpp`, but the file is `Tcpserver.cpp`.
+- `src/config/config.cpp` includes `config/Config.hpp`, but the file is `config.hpp`.
+- `src/utils/logger.cpp` includes `utils/Logger.hpp`, but the file is `logger.hpp`.
+
+These build on case-insensitive file systems such as macOS, but fail on Linux. Rename the files or fix the includes before building on Linux.
+
+---
+
+## Try it
+
+Start the server:
+
+```bash
+./build/mini-redis 6375
+```
+
+In a second terminal, use `redis-cli`:
+
+```bash
+redis-cli -p 6375 PING          # PONG
+redis-cli -p 6375 SET foo bar   # OK
+redis-cli -p 6375 GET foo       # "bar"
+redis-cli -p 6375 EXISTS foo    # (integer) 1
+redis-cli -p 6375 DEL foo       # (integer) 1
+redis-cli -p 6375 GET foo       # (nil)
+```
+
+Netcat (`nc`) is not supported yet. The parser expects RESP arrays that start with `*`, so typing `PING` in `nc` returns `-ERR Protocol Error`.
+
+### Wire format example
+
+```text
+Client sends:
+*3\r\n$3\r\nSET\r\n$3\r\nfoo\r\n$3\r\nbar\r\n
+
+Server replies:
++OK\r\n
+```
+
+---
+
+## Docker
+
+The Docker setup is a development container. It installs compilers, CMake, Ninja, gdb, and other tools, and mounts the repository at `/workspace`.
+
+```bash
+docker compose up -d
+docker compose exec mini-redis bash
+```
+
+Then build and run inside the container. The server is not started automatically.
+
+---
+
+## Known limitations
+
+- The server handles one client at a time. A second client blocks until the first disconnects.
+- Requests must arrive in a single `recv()` call. Split requests fail, and pipelined requests are ignored after the first one.
+- The RESP parser has no bounds checks and no request size limit.
+- Values with spaces, empty values, and binary values break because of the join-then-split parsing step.
+- Command names are case-sensitive.
+- No `SIGPIPE` handling and no partial `send()` handling.
+- No persistence, TTL, authentication, limits, or tests.
+- The `GET` handler copies the stored value.
+- The `Logger` class is unused.
+
+---
+
+## Roadmap
+
+1. Fix Linux build portability and parser safety.
+2. Add a per-connection read buffer and parse complete RESP frames.
+3. Remove the redundant whitespace parsing step.
+4. Support `INCR`, case-insensitive command names, and more commands.
+5. Add unit tests with GoogleTest and sanitizers.
+6. Replace the blocking client loop with an event loop (`epoll` / `kqueue`).
+7. Add persistence (AOF or snapshots), TTL, and expiry.
+8. Add transactions, replication, and cluster mode.
+9. Add benchmarks and compare with Redis.
